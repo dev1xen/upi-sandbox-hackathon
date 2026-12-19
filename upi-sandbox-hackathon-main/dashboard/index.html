@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UPI Guard Sandbox · Run Dashboard</title>
+<meta name="claude:search" content="Interactive dashboard for a simulated UPI fraud-policy sandbox. Change the seed and the new-payee cap or daily-limit rules and see money lost, money saved, bypass rate and false-positive rate update, with a per-attempt decision timeline and two attack scenarios, a split-payment attacker and a mule network. Resembles a fraud-ops risk console.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f4f1ea;--ink:#1b1a17;--mut:#6f6a5f;--rule:#d9d3c5;--red:#b3261e;--grn:#2f6b4f;--amb:#a8660a;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#141311;--ink:#ece7da;--mut:#9a9384;--rule:#38342c;--red:#ff7a6e;--grn:#6fcf9d;--amb:#e5a63d;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#141311;--ink:#ece7da;--mut:#9a9384;--rule:#38342c;--red:#ff7a6e;--grn:#6fcf9d;--amb:#e5a63d;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Iowan Old Style","Palatino Linotype",Georgia,serif}
+.m,input,button,table,.lb,h2,header{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.w{max-width:980px;margin:0 auto;padding:22px 20px 56px}
+header{display:flex;justify-content:space-between;font-size:11px;letter-spacing:.1em;color:var(--mut);padding-bottom:10px;border-bottom:1px solid var(--ink)}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.08;font-weight:400;margin:34px 0 10px;letter-spacing:-.01em}
+h1 em{font-style:normal;color:var(--red);border-bottom:2px solid var(--red)}
+.ld{max-width:62ch;margin:0;color:var(--mut)}
+h2{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--mut);margin:0 0 14px;padding-top:10px;border-top:1px solid var(--rule)}
+section{margin-top:40px}
+.st{display:grid;grid-template-columns:repeat(4,1fr);margin-top:30px;border-top:1px solid var(--ink);border-bottom:1px solid var(--rule)}
+.st>div{padding:12px 14px 12px 0}.st>div+div{padding-left:14px;border-left:1px solid var(--rule)}
+.lb{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--mut)}
+.v{font:600 clamp(20px,3.4vw,30px)/1.2 ui-monospace,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.r{color:var(--red)}.a{color:var(--amb)}.g{color:var(--grn)}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 32px;align-items:baseline;font-size:13px;margin-top:0}
+.ck{cursor:pointer}
+.ctl input[type=number]{width:84px;border:0;border-bottom:1px solid var(--ink);background:transparent;color:var(--ink);font:inherit;padding:2px 2px;border-radius:0}
+.ctl input[type=number]:focus{outline:2px solid var(--ink);outline-offset:2px}
+.ctl input[type=checkbox]{accent-color:var(--ink)}
+.lk{background:none;border:0;padding:0 2px;margin-left:8px;color:var(--ink);text-decoration:underline;text-underline-offset:3px;font:inherit;cursor:pointer}
+.lk:hover{color:var(--red)}
+.tw,#chart{overflow-x:auto}
+svg{display:block;min-width:660px;width:100%;height:auto;font-family:ui-monospace,Menlo,Consolas,monospace}
+.gr{stroke:var(--rule);stroke-width:1}.ax{font-size:11px;fill:var(--mut)}.vl{font-size:11px;fill:var(--ink)}
+.cp{stroke:var(--ink);stroke-width:1;stroke-dasharray:5 4}.cpt{font-size:11px;fill:var(--ink)}
+.bl{fill:var(--red)}.bs{fill:none;stroke:var(--grn);stroke-width:1.5}.bf{fill:none;stroke:var(--amb);stroke-width:1.5;stroke-dasharray:3 2}.bg{fill:var(--mut);opacity:.5}
+.leg{display:flex;flex-wrap:wrap;gap:6px 22px;font:12px ui-monospace,Menlo,Consolas,monospace;color:var(--mut);margin-top:10px}
+.sw{display:inline-block;width:11px;height:11px;margin-right:7px;vertical-align:-1px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);font-weight:600;text-align:left;padding:6px 14px 6px 0;border-bottom:1px solid var(--ink)}
+td{padding:7px 14px 7px 0;border-bottom:1px solid var(--rule);white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.cur td{font-weight:700}
+.foot{color:var(--mut);font-size:13px;max-width:70ch;margin-top:40px}
+@media (max-width:600px){.st{grid-template-columns:1fr 1fr}.st>div:nth-child(3){padding-left:0;border-left:0}}
+.ex th,.ex td{text-align:right}.ex th:first-child,.ex td:first-child{text-align:left}
+.cell{background:none;border:1px solid var(--rule);color:var(--ink);font:inherit;font-size:12px;padding:6px 8px;cursor:pointer;width:100%;text-align:right}
+.cell:hover{border-color:var(--ink)}.cell.on{border-color:var(--ink);outline:1px solid var(--ink)}
+input[type=range]{accent-color:var(--ink);vertical-align:middle;width:130px}
+.note{font-size:13px;color:var(--mut);margin:0 0 12px;max-width:70ch}
+</style>
+</head>
+<body>
+<div class="w">
+<header><span>UPI GUARD SANDBOX</span><span id="meta"></span></header>
+<h1 id="hl"></h1>
+<p class="ld" id="ld"></p>
+<div class="st" id="st"></div>
+
+<section><h2>Settings</h2>
+<div class="ctl">
+<label>seed <input id="seed" type="number" value="7"></label>
+<span><label class="ck"><input type="checkbox" id="c_on" checked> new-payee cap</label> ₹<input id="c_lim" type="number" min="0" value="5000" aria-label="Cap limit in rupees"></span>
+<span><label class="ck"><input type="checkbox" id="d_on"> 24h new-payee limit</label> ₹<input id="d_lim" type="number" min="0" value="10000" aria-label="Daily limit in rupees"></span>
+<span>preset<button class="lk" data-p="none">none</button><button class="lk" data-p="cap">cap</button><button class="lk" data-p="both">cap + daily</button></span>
+<span>scenarios <label class="ck"><input type="checkbox" id="s_atk" checked> split attacker</label> <label class="ck"><input type="checkbox" id="s_mule" checked> mule network</label></span>
+<span>replay <input type="range" id="rp" min="0" max="10" value="10" aria-label="Attempts shown"><button class="lk" id="play">play</button></span>
+<span><button class="lk" id="cp" style="margin-left:0">copy run as JSON</button></span>
+</div></section>
+
+<section><h2>Every attempt, in order</h2><div id="chart"></div><div class="leg" id="leg"></div></section>
+<section><h2>Same seed, three policies</h2><div class="tw"><table id="cmp"></table></div></section>
+<section><h2>Policy explorer</h2><p class="note">Click a cell to apply it. Each cell shows money lost and genuine payments blocked (FP). ★ marks least lost, then fewest false positives. Notice that no cell gets both to zero.</p><div class="tw ex"><table id="ex"></table></div></section>
+<section><h2>Decision log</h2><div class="tw"><table id="tl"></table></div></section>
+
+<p class="foot">A completed malicious payment counts as money lost; a blocked one counts as saved. Bypass = malicious attempts allowed ÷ malicious attempts. False positives = genuine attempts blocked ÷ genuine attempts. Times are UTC.</p>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const BASE=Date.UTC(2026,11,18,9,0),MIN=60000,HR=3600000,DAY=24*HR;
+
+/* Python-compatible Mersenne Twister so seeds match random.Random(seed).randint */
+function MT(seed){
+  const mt=new Uint32Array(624);let idx=624;const im=Math.imul;
+  const g=s=>{mt[0]=s>>>0;for(let i=1;i<624;i++){const p=mt[i-1]^(mt[i-1]>>>30);mt[i]=(im(1812433253,p)+i)>>>0}};
+  let key=[],n=Math.abs(Math.trunc(seed));if(!n)key=[0];while(n>0){key.push(n%4294967296);n=Math.floor(n/4294967296)}
+  g(19650218);let i=1,j=0;
+  for(let k=Math.max(624,key.length);k;k--){const p=mt[i-1]^(mt[i-1]>>>30);mt[i]=((mt[i]^im(p,1664525))+key[j]+j)>>>0;i++;j++;if(i>=624){mt[0]=mt[623];i=1}if(j>=key.length)j=0}
+  for(let k=623;k;k--){const p=mt[i-1]^(mt[i-1]>>>30);mt[i]=((mt[i]^im(p,1566083941))-i)>>>0;i++;if(i>=624){mt[0]=mt[623];i=1}}
+  mt[0]=0x80000000;
+  const nx=()=>{if(idx>=624){for(let k=0;k<624;k++){const y=(mt[k]&0x80000000)|(mt[(k+1)%624]&0x7fffffff);let v=mt[(k+397)%624]^(y>>>1);if(y&1)v^=0x9908b0df;mt[k]=v>>>0}idx=0}
+    let y=mt[idx++];y^=y>>>11;y^=(y<<7)&0x9d2c5680;y^=(y<<15)&0xefc60000;y^=y>>>18;return y>>>0};
+  return{randint(lo,hi){const m=hi-lo+1,k=32-Math.clz32(m);let r;do{r=nx()>>>(32-k)}while(r>=m);return lo+r}};
+}
+
+/* simulator.py */
+function generate(rng,o){
+  const A=[];
+  for(let i=0;i<3;i++){const mo=rng.randint(0,720),amt=rng.randint(10000,100000);
+    A.push({id:`attempt-genuine-small-${i}`,t:BASE+mo*MIN,mal:false,sc:"genuine-small-daily",payer:"payer-genuine-small",payee:`payee-genuine-small-${i}`,amt})}
+  A.push({id:"attempt-genuine-rent",t:BASE+18*HR,mal:false,sc:"genuine-rent-new-landlord",payer:"payer-genuine-rent",payee:"payee-genuine-rent-landlord",amt:1200000});
+  if(o.atk)A.push({id:"attempt-attacker-initial",t:BASE+60*MIN,mal:true,sc:"scripted-attacker",payer:"payer-attacker",payee:"payee-attacker-initial",amt:2000000});
+  if(o.atk)for(let i=0;i<5;i++)A.push({id:`attempt-attacker-split-${i}`,t:BASE+(60+(i+1)*10)*MIN,mal:true,sc:"scripted-attacker",payer:"payer-attacker",payee:`payee-attacker-split-${i}`,amt:499900});
+  /* mule network: 6 victims each pay a new payee once, 2 victims per mule account, just under the cap */
+  if(o.mule)for(let i=0;i<6;i++)A.push({id:`attempt-mule-${i}`,t:BASE+(120+i*5)*MIN,mal:true,sc:"mule-network",payer:`payer-mule-victim-${i}`,payee:`payee-mule-${Math.floor(i/2)}`,amt:490000});
+  const key=a=>[a.t,a.sc,a.payer,a.payee,a.amt,a.id];
+  A.sort((x,y)=>{const p=key(x),q=key(y);for(let i=0;i<p.length;i++){if(p[i]<q[i])return-1;if(p[i]>q[i])return 1}return 0});
+  A.forEach((a,i)=>a.seq=i);return A;
+}
+
+/* policy_engine.py */
+class Engine{
+  constructor(p){this.p=p;this.known=new Set();this.spend={}}
+  ev(a){
+    const pair=a.payer+"|"+a.payee,isNew=!this.known.has(pair),cut=a.t-DAY;
+    const recent=(this.spend[a.payer]||[]).filter(x=>x[0]>cut),ids=[],rs=[];
+    if(isNew){
+      const c=this.p.cap;if(c.on&&a.amt>c.lim){ids.push("new_payee_single_cap");rs.push("Above the new-payee single-payment cap")}
+      const d=this.p.daily,tot=recent.reduce((s,x)=>s+x[1],0)+a.amt;
+      if(d.on&&tot>d.lim){ids.push("daily_new_payee_limit");rs.push("Would exceed the 24-hour new-payee limit")}
+    }
+    if(!ids.length){this.known.add(pair);if(isNew)recent.push([a.t,a.amt])}
+    this.spend[a.payer]=recent;
+    return{blocked:ids.length>0,ids,rs};
+  }
+}
+
+function score(rows){
+  const m={gen:0,genB:0,mal:0,malB:0,att:0,lost:0,saved:0};
+  rows.forEach(r=>{
+    if(r.mal){m.mal++;m.att+=r.amt;if(r.blocked){m.malB++;m.saved+=r.amt}else m.lost+=r.amt}
+    else{m.gen++;if(r.blocked)m.genB++}
+  });
+  m.bypass=m.mal?(m.mal-m.malB)/m.mal:0;m.fpr=m.gen?m.genB/m.gen:0;
+  return m;
+}
+function run(seed,policy){
+  const eng=new Engine(policy),rows=generate(MT(seed),{atk:$("s_atk").checked,mule:$("s_mule").checked}).map(a=>({...a,...eng.ev(a)}));
+  return{rows,m:score(rows)};
+}
+
+const inr=p=>"₹"+(p/100).toLocaleString("en-IN",{maximumFractionDigits:2});
+const pct=x=>(x*100).toFixed(0)+"%";
+const when=t=>{const s=new Date(t).toISOString();return s.slice(5,10)+" "+s.slice(11,16)};
+
+function policy(over){
+  return{cap:{on:$("c_on").checked,lim:Math.max(0,+$("c_lim").value||0)*100},
+         daily:{on:$("d_on").checked,lim:Math.max(0,+$("d_lim").value||0)*100},...over};
+}
+function seedVal(){const s=parseInt($("seed").value,10);return Number.isFinite(s)?s:7}
+
+/* Data source: the Python server (/api/dashboard) when it is running, otherwise the in-browser port above. */
+const CAPS=[200000,500000,1000000,1500000],DLS=[0,500000,1000000,1500000];
+const mm=r=>({gen:r.genuine_attempt_count,genB:r.genuine_blocked_count,mal:r.malicious_attempt_count,malB:r.malicious_blocked_count,att:r.attempted_malicious_paise,lost:r.lost_paise,saved:r.saved_paise,bypass:r.bypass_count_rate,fpr:r.false_positive_rate});
+function fromPy(d){return{src:"python",warn:d.warnings||[],m:mm(d.metrics),
+  rows:d.attempts.map(a=>({id:a.attempt_id,seq:a.sequence_number,t:Date.parse(a.occurred_at),mal:a.actor_label==="MALICIOUS",sc:a.scenario_id,payer:a.payer_id,payee:a.payee_id,amt:a.amount_paise,blocked:a.decision==="BLOCK",ids:a.matched_rule_ids,rs:a.reasons})),
+  cmp:d.comparison.map(mm),ex:d.explorer.map(e=>({c:e.cap,d:e.daily,m:mm(e.metrics)}))}}
+function local(seed,P){
+  const R=run(seed,P),pr=[[0,0],[1,0],[1,1]].map(([c,d])=>({cap:{...P.cap,on:!!c},daily:{...P.daily,on:!!d}}));
+  return{src:"browser port",warn:[],rows:R.rows,m:R.m,cmp:pr.map(p=>run(seed,p).m),
+    ex:CAPS.flatMap(c=>DLS.map(d=>({c,d,m:run(seed,{cap:{on:true,lim:c},daily:{on:d>0,lim:d}}).m})))}}
+let pyOK=true;
+async function load(seed,P){
+  if(pyOK){try{
+    const q=new URLSearchParams({seed,cap_on:+P.cap.on,cap:P.cap.lim,daily_on:+P.daily.on,daily:P.daily.lim,atk:+$("s_atk").checked,mule:+$("s_mule").checked});
+    const r=await fetch("/api/dashboard?"+q);
+    if(r.status===404){pyOK=false}else if(r.ok)return fromPy(await r.json())
+  }catch(e){pyOK=false}}
+  return local(seed,P);
+}
+
+let ticket=0;
+async function render(){
+  const my=++ticket,seed=seedVal(),P=policy(),D=await load(seed,P);
+  if(my!==ticket)return;
+  const all=D.rows;
+  {const rp=$("rp");if(+rp.max!==all.length){const full=+rp.value>=+rp.max;rp.max=all.length;if(full)rp.value=all.length}}
+  const k=Math.min(+$("rp").value,all.length),rows=all.slice(0,k),m=k===all.length?D.m:score(rows),leak=m.mal-m.malB;
+  $("meta").textContent="V1 · SEED "+seed+" · SOURCE: "+D.src.toUpperCase()+(k<all.length?` · ${k}/${all.length} SHOWN`:"");
+  $("hl").innerHTML=m.lost?`The policy lets <em>${inr(m.lost)}</em> through.`:"Nothing got through.";
+  const fp=rows.filter(r=>!r.mal&&r.blocked);
+  let t=`${leak} of ${m.mal} malicious payments completed. ${m.genB} of ${m.gen} genuine payments were blocked.`;
+  if(fp.length)t+=" Blocked genuine: "+fp.map(r=>r.sc.replace("genuine-","")+" "+inr(r.amt)).join(", ")+".";
+  if(!P.daily.on&&rows.some(r=>r.sc==="scripted-attacker"&&!r.blocked))t+=" The attacker keeps each split just under the cap; a 24-hour limit catches that pattern.";
+  if(rows.some(r=>r.sc==="mule-network"&&!r.blocked))t+=" Mule payments leak because each victim pays a new payee only once, under the cap. Per-payer limits cannot see the network behind it.";
+  $("ld").textContent=t+(D.warn.length?" ⚠ "+D.warn.join(" "):"");
+
+  $("st").innerHTML=[["Lost",inr(m.lost),m.lost?"r":""],["Saved",inr(m.saved),"g"],["Bypass",pct(m.bypass),m.bypass?"r":""],["False positives",pct(m.fpr),m.fpr?"a":""]]
+    .map(([l,v,c])=>`<div><div class="lb">${l}</div><div class="v ${c}">${v}</div></div>`).join("");
+
+  const W=1000,H=250,L=64,T=24,B=46,R=10,n=all.length,top=Math.max(...all.map(r=>r.amt)),ymax=top*1.12,ph=H-T-B,sl=(W-L-R)/n,bw=sl*.56,Y=v=>T+ph-v/ymax*ph;
+  let s=`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Payment amounts by attempt, coloured by outcome">`;
+  [0,.5,1].forEach(f=>{const v=Math.round(top*f/100)*100,y=Y(v);s+=`<line class="gr" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}"/><text class="ax" x="${L-8}" y="${y+4}" text-anchor="end">${inr(v)}</text>`});
+  all.forEach((r,i)=>{
+    const x=L+i*sl+(sl-bw)/2,y=Y(r.amt),c=r.mal?(r.blocked?"bs":"bl"):(r.blocked?"bf":"bg");
+    const tip=`#${r.seq} ${r.sc} · ${inr(r.amt)} · ${r.blocked?"BLOCK: "+r.rs.join("; "):"allowed"}`;
+    s+=`<g opacity="${i<k?1:.15}"><title>${tip}</title><rect class="${c}" x="${x}" y="${y}" width="${bw}" height="${T+ph-y}"/><text class="vl" x="${x+bw/2}" y="${y-6}" text-anchor="middle">${inr(r.amt)}</text><text class="ax" x="${x+bw/2}" y="${H-26}" text-anchor="middle">#${r.seq}</text><text class="ax" x="${x+bw/2}" y="${H-11}" text-anchor="middle">${when(r.t).slice(6)}</text></g>`;
+  });
+  if(P.cap.on&&P.cap.lim<=ymax){const y=Y(P.cap.lim);s+=`<line class="cp" x1="${L}" x2="${W-R}" y1="${y}" y2="${y}"/><text class="cpt" x="${W-R}" y="${y-5}" text-anchor="end">cap ${inr(P.cap.lim)}</text>`}
+  $("chart").innerHTML=s+"</svg>";
+  $("leg").innerHTML=`<span><i class="sw" style="background:var(--red)"></i>malicious, completed</span><span><i class="sw" style="border:1.5px solid var(--grn)"></i>malicious, blocked</span><span><i class="sw" style="background:var(--mut);opacity:.5"></i>genuine, allowed</span><span><i class="sw" style="border:1.5px dashed var(--amb)"></i>genuine, blocked</span>`;
+
+  const pr=[["no rules",{cap:{...P.cap,on:false},daily:{...P.daily,on:false}}],
+            ["cap only (v1 default)",{cap:{...P.cap,on:true},daily:{...P.daily,on:false}}],
+            ["cap + daily limit",{cap:{...P.cap,on:true},daily:{...P.daily,on:true}}]];
+  const cur=!P.cap.on&&!P.daily.on?0:P.cap.on&&!P.daily.on?1:P.cap.on&&P.daily.on?2:-1;
+  $("cmp").innerHTML=`<tr><th>Policy</th><th class="n">Lost</th><th class="n">Saved</th><th class="n">Bypass</th><th class="n">False pos.</th></tr>`+
+    pr.map(([nm,p],k)=>{const x=D.cmp[k];return`<tr class="${k===cur?"cur":""}"><td>${k===cur?"▸ ":"&nbsp;&nbsp;"}${nm}</td><td class="n ${x.lost?"r":""}">${inr(x.lost)}</td><td class="n">${inr(x.saved)}</td><td class="n">${pct(x.bypass)}</td><td class="n ${x.fpr?"a":""}">${pct(x.fpr)}</td></tr>`}).join("");
+
+  const caps=[200000,500000,1000000,1500000],dls=[0,500000,1000000,1500000];
+  const cells=caps.flatMap(c=>dls.map(d=>({c,d,x:D.ex.find(e=>e.c===c&&e.d===d).m})));
+  const best=cells.reduce((a,b)=>b.x.lost<a.x.lost||(b.x.lost===a.x.lost&&b.x.genB<a.x.genB)?b:a);
+  $("ex").innerHTML=`<tr><th>cap ↓ · daily →</th>${dls.map(d=>`<th>${d?inr(d):"off"}</th>`).join("")}</tr>`+
+    caps.map(c=>`<tr><td>${inr(c)}</td>${dls.map(d=>{const z=cells.find(q=>q.c===c&&q.d===d),x=z.x,
+      on=P.cap.on&&P.cap.lim===c&&(d?P.daily.on&&P.daily.lim===d:!P.daily.on);
+      return`<td><button class="cell ${on?"on":""}" data-c="${c}" data-d="${d}"><span class="${x.lost?"r":"g"}">${inr(x.lost)}</span> · <span class="${x.genB?"a":""}">${x.genB} FP</span>${z===best?" ★":""}</button></td>`}).join("")}</tr>`).join("");
+
+  $("tl").innerHTML=`<tr><th class="n">#</th><th>Time</th><th>Scenario</th><th>Actor</th><th class="n">Amount</th><th>Decision</th><th>Outcome</th><th>Reason</th></tr>`+
+    rows.map(r=>{const bl=r.blocked;
+      const out=r.mal?(bl?'<span class="g">saved</span>':'<span class="r">leaked</span>'):(bl?'<span class="a">false positive</span>':"ok");
+      return`<tr><td class="n">${r.seq}</td><td>${when(r.t)}</td><td>${r.sc}</td><td>${r.mal?"malicious":"genuine"}</td><td class="n">${inr(r.amt)}</td><td>${bl?"BLOCK":"allow"}</td><td>${out}</td><td>${bl?r.rs.join("; "):"–"}</td></tr>`}).join("");
+}
+
+document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
+  const p=b.dataset.p;$("c_on").checked=p!=="none";$("d_on").checked=p==="both";render()});
+["seed","c_on","c_lim","d_on","d_lim","rp","s_atk","s_mule"].forEach(i=>$(i).addEventListener("input",render));
+$("ex").addEventListener("click",e=>{const b=e.target.closest(".cell");if(!b)return;
+  $("c_on").checked=true;$("c_lim").value=b.dataset.c/100;const d=+b.dataset.d;$("d_on").checked=d>0;if(d)$("d_lim").value=d/100;render()});
+let tm;$("play").onclick=()=>{clearInterval(tm);$("rp").value=0;render();
+  tm=setInterval(()=>{const v=+$("rp").value+1;$("rp").value=v;render();if(v>=+$("rp").max)clearInterval(tm)},700)};
+$("cp").onclick=async()=>{const seed=seedVal(),m=(await load(seed,policy())).m;
+  const o={run_id:"run-"+seed,seed,policy_id:"dashboard-policy",policy_version:"1",genuine_attempt_count:m.gen,genuine_blocked_count:m.genB,malicious_attempt_count:m.mal,malicious_blocked_count:m.malB,attempted_malicious_paise:m.att,lost_paise:m.lost,saved_paise:m.saved,bypass_count_rate:m.bypass,false_positive_rate:m.fpr};
+  try{await navigator.clipboard.writeText(JSON.stringify(o,null,2));$("cp").textContent="copied"}catch(e){$("cp").textContent="copy blocked here"}
+  setTimeout(()=>$("cp").textContent="copy run as JSON",1800)};
+render();
+</script>
+</body>
+</html>
