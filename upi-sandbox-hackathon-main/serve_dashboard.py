@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "src"))  # works even if the package is not pip-installed
 
+from fraud_sandbox.domain.llm_scammer import run_adaptive_scammer  # noqa: E402
 from fraud_sandbox.domain.models import (  # noqa: E402
     ActorLabel,
     DailyNewPayeeLimitRuleConfig,
@@ -30,6 +31,7 @@ from fraud_sandbox.domain.models import (  # noqa: E402
     FinalState,
     NewPayeeSingleCapRuleConfig,
     Outcome,
+    PayeeFanInLimitRuleConfig,
     PolicyConfig,
     RunMetrics,
 )
@@ -47,12 +49,23 @@ DAILY_GRID = [0, 500_000, 1_000_000, 1_500_000]  # 0 means the daily rule is off
 SUPPORTS_MULE = "include_mule_network" in inspect.signature(generate_attempts).parameters
 
 
-def build_policy(cap_on: bool, cap: int, daily_on: bool, daily: int) -> PolicyConfig:
+def build_policy(
+    cap_on: bool,
+    cap: int,
+    daily_on: bool,
+    daily: int,
+    fan_in_on: bool = False,
+    fan_in: int = 1,
+) -> PolicyConfig:
     return PolicyConfig(
         policy_id="dashboard-policy",
         policy_version="1",
         new_payee_single_cap=NewPayeeSingleCapRuleConfig(enabled=cap_on, limit_paise=cap),
         daily_new_payee_limit=DailyNewPayeeLimitRuleConfig(enabled=daily_on, limit_paise=daily),
+        payee_fan_in_limit=PayeeFanInLimitRuleConfig(
+            enabled=fan_in_on,
+            max_unique_payers=max(1, fan_in),
+        ),
     )
 
 
@@ -120,6 +133,7 @@ def api_dashboard(query: dict[str, list[str]]) -> dict:
     seed = arg("seed", 7)
     cap_on, daily_on = bool(arg("cap_on", 1)), bool(arg("daily_on", 0))
     cap, daily = arg("cap", 500_000), arg("daily", 1_000_000)
+    fan_in_on, fan_in = bool(arg("fan_in_on", 0)), max(1, arg("fan_in", 1))
     attacker, mule = bool(arg("atk", 1)), bool(arg("mule", 0))
 
     warnings = []
@@ -129,17 +143,22 @@ def api_dashboard(query: dict[str, list[str]]) -> dict:
             "include_mule_network flag), so it is not included in these Python results."
         )
 
-    attempts, decisions, metrics = run_once(seed, build_policy(cap_on, cap, daily_on, daily), attacker, mule)
+    attempts, decisions, metrics = run_once(
+        seed,
+        build_policy(cap_on, cap, daily_on, daily, fan_in_on, fan_in),
+        attacker,
+        mule,
+    )
 
     comparison = [
-        run_once(seed, build_policy(c_on, cap, d_on, daily), attacker, mule)[2].model_dump(mode="json")
+        run_once(seed, build_policy(c_on, cap, d_on, daily, fan_in_on, fan_in), attacker, mule)[2].model_dump(mode="json")
         for c_on, d_on in [(False, False), (True, False), (True, True)]
     ]
     explorer = [
         {
             "cap": c,
             "daily": d,
-            "metrics": run_once(seed, build_policy(True, c, d > 0, d), attacker, mule)[2].model_dump(mode="json"),
+            "metrics": run_once(seed, build_policy(True, c, d > 0, d, fan_in_on, fan_in), attacker, mule)[2].model_dump(mode="json"),
         }
         for c in CAP_GRID
         for d in DAILY_GRID
@@ -162,6 +181,56 @@ def api_dashboard(query: dict[str, list[str]]) -> dict:
     }
 
 
+def api_redteam(query: dict[str, list[str]]) -> dict:
+    def arg(name: str, default: int) -> int:
+        value = int(query.get(name, [str(default)])[0])
+        if value < 0:
+            raise ValueError(f"{name} must be >= 0")
+        return value
+
+    cap_on, daily_on = bool(arg("cap_on", 1)), bool(arg("daily_on", 0))
+    cap, daily = arg("cap", 500_000), arg("daily", 1_000_000)
+    fan_in_on, fan_in = bool(arg("fan_in_on", 0)), max(1, arg("fan_in", 1))
+
+    policy = build_policy(cap_on, cap, daily_on, daily, fan_in_on, fan_in)
+    engine = PolicyEngine(policy)
+    results = run_adaptive_scammer(engine, START_TIME)
+
+    rounds = []
+    stolen = blocked_paise = allowed_count = blocked_count = 0
+    for idx, r in enumerate(results, start=1):
+        att, dec = r["attempt"], r["decision"]
+        is_blocked = dec.decision is Decision.BLOCK
+        if is_blocked:
+            blocked_count += 1
+            blocked_paise += att.amount_paise
+        else:
+            allowed_count += 1
+            stolen += att.amount_paise
+        rounds.append(
+            {
+                "round": idx,
+                "payer_id": att.payer_id,
+                "payee_id": att.payee_id,
+                "amount_paise": att.amount_paise,
+                "decision": dec.decision.value,
+                "reasons": dec.reasons,
+                "thought": r["thought"],
+                "source": r["source"],
+            }
+        )
+
+    return {
+        "rounds": rounds,
+        "summary": {
+            "stolen_paise": stolen,
+            "blocked_paise": blocked_paise,
+            "allowed_count": allowed_count,
+            "blocked_count": blocked_count,
+        },
+    }
+
+
 def default_page() -> str:
     for name in ("index.html", "upi-guard-dashboard.html"):
         if (DASHBOARD_DIR / name).exists():
@@ -176,15 +245,17 @@ class Handler(SimpleHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
         if url.path == "/api/dashboard":
-            return self.send_api(url.query)
+            return self.send_api(api_dashboard, url.query)
+        if url.path == "/api/redteam":
+            return self.send_api(api_redteam, url.query)
         if url.path == "/":
             self.path = default_page()
         return super().do_GET()
 
-    def send_api(self, query: str):
+    def send_api(self, fn, query: str):
         try:
-            status, payload = 200, api_dashboard(parse_qs(query))
-        except ValueError as error:  # includes pydantic ValidationError
+            status, payload = 200, fn(parse_qs(query))
+        except Exception as error:
             status, payload = 400, {"error": str(error)}
         body = json.dumps(payload).encode()
         self.send_response(status)

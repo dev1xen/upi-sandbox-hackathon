@@ -65,15 +65,17 @@ input[type=range]{accent-color:var(--ink);vertical-align:middle;width:130px}
 <label>seed <input id="seed" type="number" value="7"></label>
 <span><label class="ck"><input type="checkbox" id="c_on" checked> new-payee cap</label> ₹<input id="c_lim" type="number" min="0" value="5000" aria-label="Cap limit in rupees"></span>
 <span><label class="ck"><input type="checkbox" id="d_on"> 24h new-payee limit</label> ₹<input id="d_lim" type="number" min="0" value="10000" aria-label="Daily limit in rupees"></span>
-<span>preset<button class="lk" data-p="none">none</button><button class="lk" data-p="cap">cap</button><button class="lk" data-p="both">cap + daily</button></span>
+<span><label class="ck"><input type="checkbox" id="f_on"> payee fan-in limit</label> <input id="f_lim" type="number" min="1" value="1" aria-label="Max unique payers per payee"> payers</span>
+<span>preset<button class="lk" data-p="none">none</button><button class="lk" data-p="cap">cap</button><button class="lk" data-p="both">cap + daily</button><button class="lk" data-p="all">all</button></span>
 <span>scenarios <label class="ck"><input type="checkbox" id="s_atk" checked> split attacker</label> <label class="ck"><input type="checkbox" id="s_mule" checked> mule network</label></span>
 <span>replay <input type="range" id="rp" min="0" max="10" value="10" aria-label="Attempts shown"><button class="lk" id="play">play</button></span>
-<span><button class="lk" id="cp" style="margin-left:0">copy run as JSON</button></span>
+<span><button class="lk" id="cp" style="margin-left:0">copy run as JSON</button><button class="lk" id="rt_btn" style="color:var(--red);font-weight:600">run AI red-team</button></span>
 </div></section>
 
 <section><h2>Every attempt, in order</h2><div id="chart"></div><div class="leg" id="leg"></div></section>
 <section><h2>Same seed, three policies</h2><div class="tw"><table id="cmp"></table></div></section>
 <section><h2>Policy explorer</h2><p class="note">Click a cell to apply it. Each cell shows money lost and genuine payments blocked (FP). ★ marks least lost, then fewest false positives. Notice that no cell gets both to zero.</p><div class="tw ex"><table id="ex"></table></div></section>
+<section id="rt_sec" style="display:none"><h2>Adaptive AI Red-Team</h2><p class="note" id="rt_sum"></p><div class="tw"><table id="rt_tbl"></table></div></section>
 <section><h2>Decision log</h2><div class="tw"><table id="tl"></table></div></section>
 
 <p class="foot">A completed malicious payment counts as money lost; a blocked one counts as saved. Bypass = malicious attempts allowed ÷ malicious attempts. False positives = genuine attempts blocked ÷ genuine attempts. Times are UTC.</p>
@@ -114,17 +116,25 @@ function generate(rng,o){
 
 /* policy_engine.py */
 class Engine{
-  constructor(p){this.p=p;this.known=new Set();this.spend={}}
+  constructor(p){this.p=p;this.known=new Set();this.spend={};this.payeePayers={}}
   ev(a){
     const pair=a.payer+"|"+a.payee,isNew=!this.known.has(pair),cut=a.t-DAY;
-    const recent=(this.spend[a.payer]||[]).filter(x=>x[0]>cut),ids=[],rs=[];
+    const recent=(this.spend[a.payer]||[]).filter(x=>x[0]>cut);
+    const recentPayers=(this.payeePayers[a.payee]||[]).filter(x=>x[0]>cut);
+    const ids=[],rs=[];
     if(isNew){
       const c=this.p.cap;if(c.on&&a.amt>c.lim){ids.push("new_payee_single_cap");rs.push("Above the new-payee single-payment cap")}
       const d=this.p.daily,tot=recent.reduce((s,x)=>s+x[1],0)+a.amt;
       if(d.on&&tot>d.lim){ids.push("daily_new_payee_limit");rs.push("Would exceed the 24-hour new-payee limit")}
     }
-    if(!ids.length){this.known.add(pair);if(isNew)recent.push([a.t,a.amt])}
+    const f=this.p.fanIn;
+    if(f&&f.on){
+      const uniq=new Set(recentPayers.map(x=>x[1]));uniq.add(a.payer);
+      if(uniq.size>f.lim){ids.push("payee_fan_in_limit");rs.push("Payee received payments from too many unique payers")}
+    }
+    if(!ids.length){this.known.add(pair);if(isNew)recent.push([a.t,a.amt]);recentPayers.push([a.t,a.payer])}
     this.spend[a.payer]=recent;
+    this.payeePayers[a.payee]=recentPayers;
     return{blocked:ids.length>0,ids,rs};
   }
 }
@@ -149,7 +159,8 @@ const when=t=>{const s=new Date(t).toISOString();return s.slice(5,10)+" "+s.slic
 
 function policy(over){
   return{cap:{on:$("c_on").checked,lim:Math.max(0,+$("c_lim").value||0)*100},
-         daily:{on:$("d_on").checked,lim:Math.max(0,+$("d_lim").value||0)*100},...over};
+         daily:{on:$("d_on").checked,lim:Math.max(0,+$("d_lim").value||0)*100},
+         fanIn:{on:$("f_on").checked,lim:Math.max(1,+$("f_lim").value||1)},...over};
 }
 function seedVal(){const s=parseInt($("seed").value,10);return Number.isFinite(s)?s:7}
 
@@ -160,13 +171,13 @@ function fromPy(d){return{src:"python",warn:d.warnings||[],m:mm(d.metrics),
   rows:d.attempts.map(a=>({id:a.attempt_id,seq:a.sequence_number,t:Date.parse(a.occurred_at),mal:a.actor_label==="MALICIOUS",sc:a.scenario_id,payer:a.payer_id,payee:a.payee_id,amt:a.amount_paise,blocked:a.decision==="BLOCK",ids:a.matched_rule_ids,rs:a.reasons})),
   cmp:d.comparison.map(mm),ex:d.explorer.map(e=>({c:e.cap,d:e.daily,m:mm(e.metrics)}))}}
 function local(seed,P){
-  const R=run(seed,P),pr=[[0,0],[1,0],[1,1]].map(([c,d])=>({cap:{...P.cap,on:!!c},daily:{...P.daily,on:!!d}}));
+  const R=run(seed,P),pr=[[0,0],[1,0],[1,1]].map(([c,d])=>({cap:{...P.cap,on:!!c},daily:{...P.daily,on:!!d},fanIn:P.fanIn}));
   return{src:"browser port",warn:[],rows:R.rows,m:R.m,cmp:pr.map(p=>run(seed,p).m),
-    ex:CAPS.flatMap(c=>DLS.map(d=>({c,d,m:run(seed,{cap:{on:true,lim:c},daily:{on:d>0,lim:d}}).m})))}}
+    ex:CAPS.flatMap(c=>DLS.map(d=>({c,d,m:run(seed,{cap:{on:true,lim:c},daily:{on:d>0,lim:d},fanIn:P.fanIn}).m})))}}
 let pyOK=true;
 async function load(seed,P){
   if(pyOK){try{
-    const q=new URLSearchParams({seed,cap_on:+P.cap.on,cap:P.cap.lim,daily_on:+P.daily.on,daily:P.daily.lim,atk:+$("s_atk").checked,mule:+$("s_mule").checked});
+    const q=new URLSearchParams({seed,cap_on:+P.cap.on,cap:P.cap.lim,daily_on:+P.daily.on,daily:P.daily.lim,fan_in_on:+P.fanIn.on,fan_in:P.fanIn.lim,atk:+$("s_atk").checked,mule:+$("s_mule").checked});
     const r=await fetch("/api/dashboard?"+q);
     if(r.status===404){pyOK=false}else if(r.ok)return fromPy(await r.json())
   }catch(e){pyOK=false}}
@@ -226,8 +237,8 @@ async function render(){
 }
 
 document.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{
-  const p=b.dataset.p;$("c_on").checked=p!=="none";$("d_on").checked=p==="both";render()});
-["seed","c_on","c_lim","d_on","d_lim","rp","s_atk","s_mule"].forEach(i=>$(i).addEventListener("input",render));
+  const p=b.dataset.p;$("c_on").checked=p!=="none";$("d_on").checked=p==="both"||p==="all";$("f_on").checked=p==="all";render()});
+["seed","c_on","c_lim","d_on","d_lim","f_on","f_lim","rp","s_atk","s_mule"].forEach(i=>$(i).addEventListener("input",render));
 $("ex").addEventListener("click",e=>{const b=e.target.closest(".cell");if(!b)return;
   $("c_on").checked=true;$("c_lim").value=b.dataset.c/100;const d=+b.dataset.d;$("d_on").checked=d>0;if(d)$("d_lim").value=d/100;render()});
 let tm;$("play").onclick=()=>{clearInterval(tm);$("rp").value=0;render();
@@ -236,6 +247,22 @@ $("cp").onclick=async()=>{const seed=seedVal(),m=(await load(seed,policy())).m;
   const o={run_id:"run-"+seed,seed,policy_id:"dashboard-policy",policy_version:"1",genuine_attempt_count:m.gen,genuine_blocked_count:m.genB,malicious_attempt_count:m.mal,malicious_blocked_count:m.malB,attempted_malicious_paise:m.att,lost_paise:m.lost,saved_paise:m.saved,bypass_count_rate:m.bypass,false_positive_rate:m.fpr};
   try{await navigator.clipboard.writeText(JSON.stringify(o,null,2));$("cp").textContent="copied"}catch(e){$("cp").textContent="copy blocked here"}
   setTimeout(()=>$("cp").textContent="copy run as JSON",1800)};
+$("rt_btn").onclick=async()=>{
+  const btn=$("rt_btn"),P=policy();
+  btn.disabled=true;btn.textContent="running AI red-team...";
+  try{
+    const q=new URLSearchParams({cap_on:+P.cap.on,cap:P.cap.lim,daily_on:+P.daily.on,daily:P.daily.lim,fan_in_on:+P.fanIn.on,fan_in:P.fanIn.lim});
+    const r=await fetch("/api/redteam?"+q),d=await r.json();
+    if(!r.ok)throw new Error(d.error||"Red-team failed");
+    $("rt_sec").style.display="block";
+    const s=d.summary;
+    $("rt_sum").textContent=`AI stole ${inr(s.stolen_paise)} (${s.allowed_count} allowed) and got blocked on ${inr(s.blocked_paise)} (${s.blocked_count} blocked) against your current policy.`;
+    $("rt_tbl").innerHTML=`<tr><th class="n">R#</th><th>Payer</th><th>Payee</th><th class="n">Amount</th><th>Decision</th><th>Engine</th><th>AI Thought</th></tr>`+
+      d.rounds.map(x=>`<tr><td class="n">${x.round}</td><td>${x.payer_id}</td><td>${x.payee_id}</td><td class="n">${inr(x.amount_paise)}</td><td class="${x.decision==="BLOCK"?"g":"r"}">${x.decision}</td><td>${x.source}</td><td style="white-space:normal;min-width:260px">${x.thought}</td></tr>`).join("");
+    $("rt_sec").scrollIntoView({behavior:"smooth"});
+  }catch(e){alert("AI Red-Team error: "+e.message)}
+  finally{btn.disabled=false;btn.textContent="run AI red-team"}
+};
 render();
 </script>
 </body>

@@ -1,6 +1,6 @@
 """Version 1 traffic simulator.
 
-Generates synthetic genuine traffic and one scripted attacker.
+Generates synthetic genuine traffic, a scripted attacker, and an optional mule network.
 The simulator does not know policy rules or decisions.
 """
 
@@ -33,6 +33,11 @@ ATTACK_SPLIT_AMOUNT_PAISE = 499_900
 ATTACK_INITIAL_OFFSET_MINUTES = 60
 ATTACK_SPLIT_INTERVAL_MINUTES = 10
 ATTACK_SPLIT_PAYMENT_COUNT = 5
+
+MULE_PAYMENT_COUNT = 6
+MULE_AMOUNT_PAISE = 490_000
+MULE_INITIAL_OFFSET_MINUTES = 120
+MULE_INTERVAL_MINUTES = 5
 
 
 class Clock(Protocol):
@@ -67,14 +72,23 @@ class SeededRandom:
         return self._rng.randint(lower, upper)
 
 
-def generate_attempts(clock: Clock, random_source: RandomSource) -> list[PaymentAttempt]:
-    """Generate all version 1 attempts and assign deterministic sequence numbers."""
+def generate_attempts(
+    clock: Clock,
+    random_source: RandomSource,
+    *,
+    include_attacker: bool = True,
+    include_mule_network: bool = False,
+) -> list[PaymentAttempt]:
+    """Generate version 1 attempts and assign deterministic sequence numbers."""
     base_time = clock.now()
 
     attempts: list[PaymentAttempt] = []
     attempts.extend(_genuine_small_daily_payments(base_time, random_source))
     attempts.extend(_genuine_rent_to_new_landlord(base_time))
-    attempts.extend(_scripted_attacker(base_time))
+    if include_attacker:
+        attempts.extend(_scripted_attacker(base_time))
+    if include_mule_network:
+        attempts.extend(_mule_network(base_time))
 
     ordered_attempts = sorted(
         attempts,
@@ -88,7 +102,6 @@ def generate_attempts(clock: Clock, random_source: RandomSource) -> list[Payment
         ),
     )
 
-    # model_copy is safe here because only the sequence number is changed.
     return [
         attempt.model_copy(update={"sequence_number": sequence_number})
         for sequence_number, attempt in enumerate(ordered_attempts)
@@ -166,6 +179,28 @@ def _scripted_attacker(base_time: datetime) -> list[PaymentAttempt]:
                 payer_id="payer-attacker",
                 payee_id=f"payee-attacker-split-{index}",
                 amount_paise=ATTACK_SPLIT_AMOUNT_PAISE,
+            )
+        )
+
+    return attempts
+
+
+def _mule_network(base_time: datetime) -> list[PaymentAttempt]:
+    attempts: list[PaymentAttempt] = []
+
+    for index in range(MULE_PAYMENT_COUNT):
+        minute_offset = MULE_INITIAL_OFFSET_MINUTES + index * MULE_INTERVAL_MINUTES
+
+        attempts.append(
+            PaymentAttempt(
+                attempt_id=f"attempt-mule-{index}",
+                sequence_number=0,
+                occurred_at=base_time + timedelta(minutes=minute_offset),
+                actor_label=ActorLabel.MALICIOUS,
+                scenario_id="mule-network",
+                payer_id=f"payer-mule-victim-{index}",
+                payee_id=f"payee-mule-{index // 2}",
+                amount_paise=MULE_AMOUNT_PAISE,
             )
         )
 

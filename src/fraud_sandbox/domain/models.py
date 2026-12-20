@@ -19,6 +19,7 @@ __all__ = [
     "FinalState",
     "NewPayeeSingleCapRuleConfig",
     "Outcome",
+    "PayeeFanInLimitRuleConfig",
     "PaymentAttempt",
     "PolicyConfig",
     "PolicyDecision",
@@ -30,6 +31,7 @@ __all__ = [
 Paise = Annotated[int, Field(ge=0)]
 PositivePaise = Annotated[int, Field(gt=0)]
 Count = Annotated[int, Field(ge=0)]
+PositiveCount = Annotated[int, Field(gt=0)]
 Rate = Annotated[float, Field(ge=0.0, le=1.0)]
 NonEmptyString = Annotated[str, Field(min_length=1)]
 
@@ -64,6 +66,7 @@ class FinalState(str, Enum):
 class RuleId(str, Enum):
     NEW_PAYEE_SINGLE_CAP = "new_payee_single_cap"
     DAILY_NEW_PAYEE_LIMIT = "daily_new_payee_limit"
+    PAYEE_FAN_IN_LIMIT = "payee_fan_in_limit"
 
 
 class NewPayeeSingleCapRuleConfig(_DomainModel):
@@ -80,6 +83,14 @@ class DailyNewPayeeLimitRuleConfig(_DomainModel):
     limit_paise: Paise = 1_000_000
 
 
+class PayeeFanInLimitRuleConfig(_DomainModel):
+    """Block payments when a payee receives money from too many unique payers in a window."""
+
+    enabled: bool = False
+    max_unique_payers: PositiveCount = 1
+    window_hours: PositiveCount = 24
+
+
 class PolicyConfig(_DomainModel):
     policy_id: NonEmptyString
     policy_version: NonEmptyString
@@ -88,6 +99,9 @@ class PolicyConfig(_DomainModel):
     )
     daily_new_payee_limit: DailyNewPayeeLimitRuleConfig = Field(
         default_factory=DailyNewPayeeLimitRuleConfig
+    )
+    payee_fan_in_limit: PayeeFanInLimitRuleConfig = Field(
+        default_factory=PayeeFanInLimitRuleConfig
     )
 
 

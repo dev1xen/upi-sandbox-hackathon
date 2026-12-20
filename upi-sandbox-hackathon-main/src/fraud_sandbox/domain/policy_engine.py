@@ -25,6 +25,8 @@ class PolicyEngine:
         self._known_payees: set[tuple[str, str]] = set()
         # payer_id -> (time, amount) of allowed payments to new payees
         self._new_payee_spend: dict[str, list[tuple[datetime, int]]] = {}
+        # payee_id -> (time, payer_id) of allowed incoming payments
+        self._payee_payers: dict[str, list[tuple[datetime, str]]] = {}
 
     def evaluate(self, attempt: PaymentAttempt) -> PolicyDecision:
         pair = (attempt.payer_id, attempt.payee_id)
@@ -34,6 +36,14 @@ class PolicyEngine:
             (time, amount)
             for time, amount in self._new_payee_spend.get(attempt.payer_id, [])
             if time > cutoff
+        ]
+
+        fan_in = self._policy.payee_fan_in_limit
+        fan_in_cutoff = attempt.occurred_at - timedelta(hours=fan_in.window_hours)
+        recent_payers = [
+            (time, payer_id)
+            for time, payer_id in self._payee_payers.get(attempt.payee_id, [])
+            if time > fan_in_cutoff
         ]
 
         rule_ids: list[RuleId] = []
@@ -51,12 +61,21 @@ class PolicyEngine:
                 rule_ids.append(RuleId.DAILY_NEW_PAYEE_LIMIT)
                 reasons.append("Payment would exceed the 24-hour new-payee limit.")
 
-        # Only allowed payments make a payee known or use up the limit
+        if fan_in.enabled:
+            unique_payers = {payer_id for _, payer_id in recent_payers} | {attempt.payer_id}
+            if len(unique_payers) > fan_in.max_unique_payers:
+                rule_ids.append(RuleId.PAYEE_FAN_IN_LIMIT)
+                reasons.append("Payee received payments from too many unique payers.")
+
+        # Only allowed payments make a payee known or use up the limits
         if not rule_ids:
             self._known_payees.add(pair)
             if is_new:
                 recent.append((attempt.occurred_at, attempt.amount_paise))
+            recent_payers.append((attempt.occurred_at, attempt.payer_id))
+
         self._new_payee_spend[attempt.payer_id] = recent
+        self._payee_payers[attempt.payee_id] = recent_payers
 
         return PolicyDecision(
             attempt_id=attempt.attempt_id,
